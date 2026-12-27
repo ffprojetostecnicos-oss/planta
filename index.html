@@ -116,9 +116,25 @@ html{height:var(--vh,100%);overflow:hidden}body{overflow:hidden}
 .acct{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-8px 0 16px;color:var(--mut);font-size:14px}
 .acct:empty{display:none}
 .acct .who{color:var(--ink);font-weight:600}
+#login{position:fixed;inset:0;z-index:80;background:var(--paper);display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top,0px)) 24px calc(24px + env(safe-area-inset-bottom,0px))}
+.lgw{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:360px;text-align:center}
+.lgw h1{margin:0;font-size:28px}
+.lgw p{margin:0;color:var(--mut);line-height:1.4;overflow-wrap:anywhere}
+.lgw button{min-height:46px;padding:0 20px;font-size:16px}
+.lgv{color:var(--mut);margin-top:10px}
+.lgf{display:flex;flex-direction:column;gap:10px;width:100%}
+.lgf input{min-height:46px;padding:0 14px;font-size:16px;border:1px solid var(--grid2);border-radius:6px;background:var(--surf);color:var(--ink)}
 </style>
 </head>
 <body>
+<div id="login" role="dialog" aria-modal="true" aria-labelledby="lgt"><div class="lgw">
+  <img src="icon-192.png" alt="" width="84" height="84">
+  <h1 id="lgt">Planta</h1>
+  <p id="lgm">Carregando…</p>
+  <div id="lgf" class="lgf" style="display:none"><input id="lge" type="email" placeholder="E-mail" autocomplete="username" inputmode="email" autocapitalize="off" aria-label="E-mail"><input id="lgp" type="password" placeholder="Senha" autocomplete="current-password" aria-label="Senha"><button id="lgb" class="pri" data-ac="in">Entrar</button></div>
+  <button id="lgs" style="display:none">Continuar sem entrar (dados só neste aparelho)</button>
+  <small class="lgv">Versão 4</small>
+</div></div>
 <div class="top">
   <button id="bk">← Projetos</button><h1 id="pt" title="Toque para renomear">Projeto</h1>
   <label class="pe" title="Pé-direito padrão">PD padrão <input id="pe" type="text" inputmode="decimal" placeholder="m" aria-label="Pé-direito em metros"></label>
@@ -157,6 +173,8 @@ let S={walls:[],ops:[],pe:''},tool='wall',sel=null,draft=null,cur=null,pd=null,d
 
 function norm(){S.walls=S.walls||[];S.ops=S.ops||[];S.ops.forEach(o=>{if(o.x==null){const w=S.walls.find(x=>x.id===o.wid);if(w){o.x=w.x1+(w.x2-w.x1)*o.t;o.y=w.y1+(w.y2-w.y1)*o.t;o.a=Math.atan2(w.y2-w.y1,w.x2-w.x1)*180/Math.PI}else{o.x=0;o.y=0;o.a=0}}});S.rooms=S.rooms||[];S.pens=S.pens||[]}norm();
 const uid=()=>Math.random().toString(36).slice(2,8);
+const gate={ld:true,set(o){this.ld=false;$('#login').style.display='flex';$('#lgm').textContent=o.text||'';$('#lgf').style.display=o.btn?'flex':'none';$('#lgs').style.display=o.skip?'inline-block':'none'},hide(){this.ld=false;$('#login').style.display='none'}};
+setTimeout(()=>{if(gate.ld)gate.set({text:'Não foi possível conectar ao login. Verifique a internet.',skip:true})},7000);
 const hub={on:null,fetchMedia:null,ls(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},st(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
 emit(t,a){if(t==='touch'){const d=this.ls('planta-dirty')||{};d[a]=(d[a]||0)+1;this.st('planta-dirty',d)}
 else if(t==='del'){const q=this.ls('planta-dels')||[];q.push(a);this.st('planta-dels',q);const d=this.ls('planta-dirty')||{};delete d[a.id];this.st('planta-dirty',d)}
@@ -368,7 +386,7 @@ $('#pl').addEventListener('click',e=>{const b=e.target.closest('button'),card=e.
   if(!card)return;const id=card.dataset.p;
   if(b&&b.dataset.a==='ren'){dlg('ren',id);return}
   if(b&&b.dataset.a==='del'){b.textContent='Confirmar exclusão';b.dataset.a='del2';b.className='dg';return}
-  if(b&&b.dataset.a==='del2'){{const pp=idx().find(q=>q.id===id)||{};hub.emit('del',{id,crev:pp.crev||0,df:pp.df||'',media:mget(id).filter(z=>z.d&&!z.sh).map(z=>z.d)})}try{localStorage.removeItem('planta-p-'+id)}catch(x){}mdelAll(id);saveIdx(idx().filter(p=>p.id!==id));home();return}
+  if(b&&b.dataset.a==='del2'){{const pp=idx().find(q=>q.id===id)||{};hub.emit('del',{id,crev:pp.crev||0})}try{localStorage.removeItem('planta-p-'+id)}catch(x){}mdelAll(id);saveIdx(idx().filter(p=>p.id!==id));home();return}
   openP(id)});
 let _db=null,urls=[],gs={v:'list'},lbid=null;
 const dbp=()=>_db||(_db=new Promise((ok,no)=>{const r=indexedDB.open('planta-media',1);r.onupgradeneeded=()=>r.result.createObjectStore('m');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
@@ -391,7 +409,7 @@ async function galRoom(rid,name){gs={v:'room',rid,name};$('#gt').textContent=nam
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const all=mget(),L=rid==='*'?roomList():[],M=(rid==='*'?all.filter(z=>!L.some(o=>o.k===z.rid)):all.filter(z=>z.rid===rid)).sort((a,b)=>b.ts-a.ts);
   $('#gc').innerHTML=M.length?'<div class="gg">'+M.map(x=>`<button class="gi" data-mid="${x.id}"></button>`).join('')+'</div>':'<p class="hint">Nenhuma foto ou vídeo neste cômodo ainda.</p>';
-  for(const x of M){let b=null;try{b=await idbGet(x.id)}catch(e){}if(!b&&hub.fetchMedia){try{b=await hub.fetchMedia(x)}catch(e){}}const el=document.querySelector(`[data-mid="${x.id}"]`);if(!el||gs.rid!==rid)continue;if(!b){el.innerHTML='<small>'+(x.d?'na nuvem':'ausente')+'</small>';continue}const u=URL.createObjectURL(b);urls.push(u);el.innerHTML=x.t==='p'?`<img src="${u}" alt="">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline></video><b class="pl">▶</b>`}}
+  for(const x of M){let b=null;try{b=await idbGet(x.id)}catch(e){}if(!b&&hub.fetchMedia){try{b=await hub.fetchMedia(x)}catch(e){}}const el=document.querySelector(`[data-mid="${x.id}"]`);if(!el||gs.rid!==rid)continue;if(!b){el.innerHTML='<small>'+(x.c?'na nuvem':x.t==='v'?'vídeo em outro aparelho':'ausente')+'</small>';continue}const u=URL.createObjectURL(b);urls.push(u);el.innerHTML=x.t==='p'?`<img src="${u}" alt="">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline></video><b class="pl">▶</b>`}}
 async function addMedia(fs){if(gs.rid==='*'){toast('Escolha um cômodo para adicionar.');return}
   for(const f of fs){try{const v=f.type.startsWith('video'),b=v?f:await comp(f),id=uid()+uid();await idbPut(id,b);const M=mget();M.push({id,rid:gs.rid,t:v?'v':'p',n:f.name||'',ts:Date.now()});mset(M)}catch(e){toast('Não foi possível guardar um arquivo (sem espaço no aparelho?).')}}
   galRoom(gs.rid,gs.name)}
@@ -403,7 +421,7 @@ $('#gc').addEventListener('click',e=>{const r=e.target.closest('[data-gk]'),m=e.
 $('#ga').addEventListener('click',e=>{const b=e.target.closest('[data-ad]');if(b)$('#'+b.dataset.ad).click()});
 ['fa','fc','fv'].forEach(i=>$('#'+i).addEventListener('change',e=>{const l=[...e.target.files];e.target.value='';if(l.length)addMedia(l)}));
 $('#lx').onclick=()=>{$('#lb').style.display='none';$('#lm').innerHTML='';lbid=null};
-$('#ld').onclick=async()=>{if($('#ld').textContent==='Excluir'){$('#ld').textContent='Confirmar exclusão';return}const id=lbid;try{await idbDel(id)}catch(e){}{const it=mget().find(z=>z.id===id);if(it&&it.d&&!it.sh)hub.emit('mdel',it.d)}mset(mget().filter(z=>z.id!==id));$('#lx').click();galRoom(gs.rid,gs.name)};
+$('#ld').onclick=async()=>{if($('#ld').textContent==='Excluir'){$('#ld').textContent='Confirmar exclusão';return}const id=lbid;try{await idbDel(id)}catch(e){}{const it=mget().find(z=>z.id===id);if(it&&it.c&&!it.sh)hub.emit('mdel',{pid:PID,id})}mset(mget().filter(z=>z.id!==id));$('#lx').click();galRoom(gs.rid,gs.name)};
 const vv=window.visualViewport;function fitVV(){if(!vv)return;document.documentElement.style.setProperty('--vh',vv.height+'px');window.scrollTo(0,0);render()}
 if(vv){vv.addEventListener('resize',fitVV);vv.addEventListener('scroll',()=>window.scrollTo(0,0));fitVV()}
 window.addEventListener('resize',render);
@@ -425,8 +443,9 @@ $('#inst').addEventListener('click',async e=>{if(e.target.id==='ib'&&dip){dip.pr
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();dip=e;inst()});
 addEventListener('appinstalled',()=>{dip=null;inst()});
 addEventListener('offline',()=>toast('Sem internet. O projeto continua sendo salvo neste aparelho.'));
-if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{swOK=true;inst()}).catch(()=>{})}
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;if(!PID)location.reload();else toast('Nova versão instalada. Feche e abra o app para usar.')});navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{swOK=true;inst()}).catch(()=>{})}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+$('#lgs').onclick=()=>{window.__skip=true;gate.hide()};
 setTool('mi');requestAnimationFrame(render);initP();home();inst();
 </script>
 <script type="module" src="sync.js"></script>

@@ -1,9 +1,9 @@
 // Mude este número a cada nova versão do index.html para forçar a atualização.
-const V = 'planta-v2', FONTS = 'planta-fontes';
+const V = 'planta-v4', FONTS = 'planta-fontes';
 const SHELL = ['./', 'index.html', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -34,7 +34,7 @@ self.addEventListener('fetch', e => {
   if (r.mode === 'navigate') {
     e.respondWith(caches.open(V).then(async c => {
       const hit = await c.match('index.html');
-      const net = fetch(r).then(x => { if (x.ok) c.put('index.html', x.clone()); return x; }).catch(() => hit);
+      const net = fetch(r.url, { cache: 'no-cache' }).then(x => { if (x.ok) c.put('index.html', x.clone()); return x; }).catch(() => hit);
       return hit || net;
     }));
     return;

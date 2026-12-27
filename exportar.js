@@ -223,16 +223,15 @@
   /* ---------- DXF R12 no padrão do escritório: camadas -5 e TEXTO, cotas de verdade ---------- */
   const CAMADA = { PAREDES: '-5', PORTAS: '-5', JANELAS: '-5', COTAS: '-5', TEXTOS: 'TEXTO', ETIQUETAS: 'TEXTO', PD: 'PD' };
   const ESTILO = { TEXTOS: '50_2mm', PD: '50_2mm', ETIQUETAS: 'STYLE1' };
-  function dxf(E, unid) {
+  function dxf(E, unid, reais) {
     const k = unid === 'm' ? 0.01 : 1, o = [], g = (c, v) => o.push(c, v), n = v => (v * k).toFixed(4);
     const uni = s => String(s).replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
     const pto = (c, p) => { g(10 + c, n(p[0])); g(20 + c, n(p[1])); g(30 + c, 0); };
     const linha = (cam, a, b, cor) => { g(0, 'LINE'); g(8, cam); if (cor) g(62, cor); pto(0, a); pto(1, b); };
     const texto = (cam, p, s, h, ang, est, cor) => { g(0, 'TEXT'); g(8, cam); if (cor) g(62, cor); pto(0, p); g(40, n(h)); g(1, uni(s)); g(50, ang.toFixed(2)); g(7, est); g(72, 1); pto(1, p); g(73, 2); };
-    const cotas = E.filter(e => e.k === 'D').map((c, i) => ({ ...c, ...partes(c), nome: '*D' + (i + 1) }));
+    const todas = E.filter(e => e.k === 'D').map((c, i) => ({ ...c, ...partes(c), nome: '*D' + (i + 1) })), cotas = reais ? todas : [];
     g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); const todos = E.flatMap(e => e.k === 'D' ? partes(e).linhas.flat() : e.k === 'L' ? [e.a, e.b] : e.k === 'T' ? [e.p] : [[e.c[0] - e.r, e.c[1] - e.r], [e.c[0] + e.r, e.c[1] + e.r]]);
-    for (const [v, f] of [['$EXTMIN', Math.min], ['$EXTMAX', Math.max]]) { g(9, v); pto(0, [f(...todos.map(p => p[0])), f(...todos.map(p => p[1]))]); }
-    g(9, '$INSUNITS'); g(70, unid === 'm' ? 6 : 5); g(0, 'ENDSEC');
+    for (const [v, f] of [['$EXTMIN', Math.min], ['$EXTMAX', Math.max]]) { g(9, v); pto(0, [f(...todos.map(p => p[0])), f(...todos.map(p => p[1]))]); } g(0, 'ENDSEC');
     g(0, 'SECTION'); g(2, 'TABLES');
     g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 1); g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid'); g(72, 65); g(73, 0); g(40, 0); g(0, 'ENDTAB');
     g(0, 'TABLE'); g(2, 'LAYER'); g(70, 3);
@@ -241,9 +240,12 @@
     g(0, 'TABLE'); g(2, 'STYLE'); g(70, 3);
     for (const [nome, fonte] of [['50_2mm', 'times.ttf'], ['STYLE1', 'txt.shx'], ['ROMANS', 'romans.shx']]) { g(0, 'STYLE'); g(2, nome); g(70, 0); g(40, 0); g(41, 1); g(50, 0); g(71, 0); g(42, n(10)); g(3, fonte); g(4, ''); }
     g(0, 'ENDTAB');
-    g(0, 'TABLE'); g(2, 'DIMSTYLE'); g(70, 1); g(0, 'DIMSTYLE'); g(2, 'COTAS_75'); g(70, 0); g(3, ''); g(4, ''); g(5, ''); g(6, ''); g(7, '');
-    for (const [c, v] of [[40, 1], [41, n(5)], [42, n(5)], [43, n(38)], [44, n(6)], [140, n(10.5)], [147, n(3)], [73, 0], [74, 0], [77, 1], [78, 4], [176, 10], [177, 10], [178, 1], [271, 2]]) g(c, v);
-    g(0, 'ENDTAB'); g(0, 'ENDSEC');
+    if (reais) {
+  g(0, 'TABLE'); g(2, 'DIMSTYLE'); g(70, 1); g(0, 'DIMSTYLE'); g(2, 'COTAS_75'); g(70, 0); g(3, ''); g(4, ''); g(5, ''); g(6, ''); g(7, '');
+    for (const [c, v] of [[40, 1], [41, n(5)], [42, n(5)], [43, n(38)], [44, n(6)], [140, n(10.5)], [147, n(3)], [73, 0], [74, 0], [77, 1], [78, 4], [176, 10], [177, 10], [178, 1]]) g(c, v);
+      g(0, 'ENDTAB');
+    }
+    g(0, 'ENDSEC');
     g(0, 'SECTION'); g(2, 'BLOCKS');
     for (const c of cotas) {
       g(0, 'BLOCK'); g(8, '0'); g(2, c.nome); g(70, 1); pto(0, [0, 0]); g(3, c.nome);
@@ -257,6 +259,7 @@
       else if (e.k === 'A') { g(0, 'ARC'); g(8, CAMADA[e.cam]); pto(0, e.c); g(40, n(e.r)); g(50, e.a0.toFixed(2)); g(51, e.a1.toFixed(2)); }
       else if (e.k === 'T') texto(CAMADA[e.cam], e.p, e.s, e.h, e.g, ESTILO[e.cam]);
     }
+    if (!reais) for (const c of todas) { for (const [a, b] of c.linhas) linha('-5', a, b, 1); texto('-5', c.pt, c.txt, 10.5, c.ang, 'ROMANS', 1); }
     for (const c of cotas) { g(0, 'DIMENSION'); g(8, '-5'); g(2, c.nome); pto(0, c.q2); pto(1, c.pt); g(70, 0); g(1, ''); g(3, 'COTAS_75'); pto(3, c.p1); pto(4, c.p2); g(50, c.ang.toFixed(2)); }
     g(0, 'ENDSEC'); g(0, 'EOF');
     return o.join('\r\n') + '\r\n';
@@ -314,7 +317,8 @@
   const sel = (id, rot, ops) => `<label class="f"><span>${rot}</span><select id="${id}">${ops.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`;
   jan.innerHTML = '<div class="nb"><h2>Exportar planta</h2><label class="f"><span>Espessura das paredes (cm)</span><input id="exe" type="number" inputmode="numeric" value="15" min="5" max="50"></label>' +
     sel('exm', 'Como você mediu', [['i', 'Por dentro dos cômodos'], ['e', 'Pelo eixo das paredes']]) +
-    sel('exu', 'Unidade do DXF', [['m', 'Metros'], ['cm', 'Centímetros']]) + sel('exf', 'Folha do PDF', [['A4', 'A4'], ['A3', 'A3']]) +
+    sel('exu', 'Unidade do DXF', [['m', 'Metros'], ['cm', 'Centímetros']]) + sel('exc2', 'Cotas do DXF', [['s', 'Compatíveis (linhas e textos)'], ['r', 'Cotas do AutoCAD (em teste)']]) +
+    sel('exf', 'Folha do PDF', [['A4', 'A4'], ['A3', 'A3']]) +
     '<div class="row"><button id="exc">Fechar</button><button id="exd" class="pri">Baixar DXF</button><button id="exp" class="pri">Baixar PDF</button></div></div>';
   document.body.appendChild(jan);
   async function entregar(dados, nome, tipo) {
@@ -328,7 +332,7 @@
     const t = clamp(+document.querySelector('#exe').value || 15, 5, 50), int = document.querySelector('#exm').value === 'i', G = int ? interno(S, rl(), t) : { S, comodos: rl() }, E = montar(G.S, G.comodos, t, int);
     if (G.sobra || G.tortas) toast('Confira no desenho: ' + (G.sobra ? G.sobra + ' vão(s) não fecharam com as medidas. ' : '') + (G.tortas ? G.tortas + ' parede(s) inclinada(s) são aproximadas.' : ''));
     const p = idx().find(q => q.id === PID), nome = (p && p.name) || 'Projeto', arq = nome.replace(/[\\/:*?"<>|]/g, '-');
-    if (tipo === 'dxf') entregar(dxf(E, document.querySelector('#exu').value), arq + '.dxf', 'application/dxf');
+    if (tipo === 'dxf') entregar(dxf(E, document.querySelector('#exu').value, document.querySelector('#exc2').value === 'r'), arq + '.dxf', 'application/dxf');
     else entregar(pdf(E, document.querySelector('#exf').value, nome, new Date().toLocaleDateString('pt-BR')), arq + '.pdf', 'application/pdf');
   }
   botao.onclick = () => { jan.style.display = 'flex'; };

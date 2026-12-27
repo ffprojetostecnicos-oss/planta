@@ -1,6 +1,6 @@
 // Mude este número a cada nova versão do index.html para forçar a atualização.
-const V = 'planta-v1', FONTS = 'planta-fontes';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
+const V = 'planta-v2', FONTS = 'planta-fontes';
+const SHELL = ['./', 'index.html', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
 
   // Fontes do Google: usa a cópia guardada e atualiza em segundo plano.
-  if (u.hostname.endsWith('googleapis.com') || u.hostname.endsWith('gstatic.com')) {
+  if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com' || (u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/'))) {
     e.respondWith(caches.open(FONTS).then(async c => {
       const hit = await c.match(r);
       const net = fetch(r).then(x => { c.put(r, x.clone()); return x; }).catch(() => hit);

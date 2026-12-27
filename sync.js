@@ -338,7 +338,7 @@ async function driveSync() {
         try {
           const folder = await projFolder(pid);
           let rn = 'Cômodo'; try { const r = (JSON.parse(localStorage.getItem('planta-p-' + pid)).rooms || []).find(z => z.id === m.rid); if (r && r.n) rn = r.n; } catch (e) { }
-          const ext = m.t === 'p' ? 'jpg' : ((b.type.split('/')[1] || 'mp4').replace('quicktime', 'mov'));
+          const ext = m.t === 'p' ? ((b.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')) : ((b.type.split('/')[1] || 'mp4').replace('quicktime', 'mov'));
           const nm = safe(rn) + ' - ' + (m.t === 'p' ? 'foto' : 'video') + ' - ' + new Date(m.ts).toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + ext;
           const fid = await upload(b, nm, b.type || (m.t === 'p' ? 'image/jpeg' : 'video/mp4'), folder);
           const cur = ls('planta-m-' + pid) || [], t = cur.find(z => z.id === m.id);

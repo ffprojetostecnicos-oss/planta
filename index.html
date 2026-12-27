@@ -124,6 +124,7 @@ html{height:var(--vh,100%);overflow:hidden}body{overflow:hidden}
 .lgv{color:var(--mut);margin-top:10px}
 .lgf{display:flex;flex-direction:column;gap:10px;width:100%}
 .lgf input{min-height:46px;padding:0 14px;font-size:16px;border:1px solid var(--grid2);border-radius:6px;background:var(--surf);color:var(--ink)}
+.nb select,.nb input{min-height:40px;padding:0 10px;font-size:16px;border:1px solid var(--grid2);border-radius:6px;background:var(--surf);color:var(--ink)}.nb .row{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -133,7 +134,7 @@ html{height:var(--vh,100%);overflow:hidden}body{overflow:hidden}
   <p id="lgm">Carregando…</p>
   <div id="lgf" class="lgf" style="display:none"><input id="lge" type="email" placeholder="E-mail" autocomplete="username" inputmode="email" autocapitalize="off" aria-label="E-mail"><input id="lgp" type="password" placeholder="Senha" autocomplete="current-password" aria-label="Senha"><button id="lgb" class="pri" data-ac="in">Entrar</button></div>
   <button id="lgs" style="display:none">Continuar sem entrar (dados só neste aparelho)</button>
-  <small class="lgv">Versão 5</small>
+  <small class="lgv">Versão 6</small>
 </div></div>
 <div class="top">
   <button id="bk">← Projetos</button><h1 id="pt" title="Toque para renomear">Projeto</h1>
@@ -411,7 +412,7 @@ async function galRoom(rid,name){gs={v:'room',rid,name};$('#gt').textContent=nam
   $('#gc').innerHTML=M.length?'<div class="gg">'+M.map(x=>`<button class="gi" data-mid="${x.id}"></button>`).join('')+'</div>':'<p class="hint">Nenhuma foto ou vídeo neste cômodo ainda.</p>';
   for(const x of M){let b=null;try{b=await idbGet(x.id)}catch(e){}if(!b&&hub.fetchMedia){try{b=await hub.fetchMedia(x)}catch(e){}}const el=document.querySelector(`[data-mid="${x.id}"]`);if(!el||gs.rid!==rid)continue;if(!b){el.innerHTML='<small>'+(x.c?'na nuvem':x.d?'no Drive: conecte':'ausente')+'</small>';continue}const u=URL.createObjectURL(b);urls.push(u);el.innerHTML=x.t==='p'?`<img src="${u}" alt="">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline></video><b class="pl">▶</b>`}}
 async function addMedia(fs){if(gs.rid==='*'){toast('Escolha um cômodo para adicionar.');return}
-  for(const f of fs){try{const v=f.type.startsWith('video'),b=v?f:await comp(f),id=uid()+uid();await idbPut(id,b);const M=mget();M.push({id,rid:gs.rid,t:v?'v':'p',n:f.name||'',ts:Date.now()});mset(M)}catch(e){toast('Não foi possível guardar um arquivo (sem espaço no aparelho?).')}}
+  for(const f of fs){try{const v=f.type.startsWith('video'),b=f,id=uid()+uid();await idbPut(id,b);const M=mget();M.push({id,rid:gs.rid,t:v?'v':'p',n:f.name||'',ts:Date.now()});mset(M)}catch(e){toast('Não foi possível guardar um arquivo (sem espaço no aparelho?).')}}
   galRoom(gs.rid,gs.name)}
 async function openLb(id){const x=mget().find(z=>z.id===id);if(!x)return;let b=null;try{b=await idbGet(id)}catch(e){}if(!b&&hub.fetchMedia){try{b=await hub.fetchMedia(x)}catch(e){}}if(!b){toast('Arquivo não encontrado neste aparelho.');return}
   const u=URL.createObjectURL(b);urls.push(u);lbid=id;$('#ld').textContent='Excluir';$('#lm').innerHTML=x.t==='p'?`<img src="${u}" alt="">`:`<video src="${u}" controls playsinline autoplay></video>`;$('#lb').style.display='flex'}
@@ -448,6 +449,7 @@ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}ca
 $('#lgs').onclick=()=>{window.__skip=true;gate.hide()};
 setTool('mi');requestAnimationFrame(render);initP();home();inst();
 </script>
+<script src="exportar.js"></script>
 <script type="module" src="sync.js"></script>
 </body>
 </html>

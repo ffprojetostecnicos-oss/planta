@@ -1,5 +1,5 @@
 // Mude este número a cada nova versão do index.html para forçar a atualização.
-const V = 'planta-v6', FONTS = 'planta-fontes';
+const V = 'planta-v8', FONTS = 'planta-fontes';
 const SHELL = ['./', 'index.html', 'sync.js', 'exportar.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

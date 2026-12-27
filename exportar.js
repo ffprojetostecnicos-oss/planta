@@ -65,73 +65,199 @@
     return out;
   }
 
+  /* ---------- medidas internas: abre espaço para a espessura sem encolher os cômodos ---------- */
+  function eixo(S, t, c, o) { // c = 'x' ou 'y'; o = coordenada perpendicular
+    const vals = [];
+    S.walls.flatMap(w => [w[c + '1'], w[c + '2']]).sort((a, b) => a - b).forEach(v => { if (!vals.length || v - vals[vals.length - 1] > 1) vals.push(v); });
+    const no = v => vals.reduce((m, x, i) => Math.abs(x - v) < Math.abs(vals[m] - v) ? i : m, 0);
+    const retas = S.walls.filter(w => Math.abs(w[c + '1'] - w[c + '2']) <= 1)
+      .map(w => ({ i: no(w[c + '1']), a: Math.min(w[o + '1'], w[o + '2']), b: Math.max(w[o + '1'], w[o + '2']) }));
+    const pares = [];
+    for (const p of retas) for (const q of retas) if (p.i < q.i && Math.min(p.b, q.b) - Math.max(p.a, q.a) > 1) pares.push([p, q]);
+    const novo = vals.slice();
+    for (let j = 1; j < vals.length; j++) {
+      novo[j] = novo[j - 1] + vals[j] - vals[j - 1];
+      for (const [p, q] of pares) if (q.i === j) novo[j] = Math.max(novo[j], novo[p.i] + vals[j] - vals[p.i] + t);
+    }
+    // vãos entre paredes vizinhas que precisaram crescer além do medido
+    let sobra = 0;
+    for (const [p, q] of pares) {
+      const meio = retas.some(r => r.i > p.i && r.i < q.i && Math.min(r.b, p.b, q.b) - Math.max(r.a, p.a, q.a) > 1);
+      if (!meio && novo[q.i] - novo[p.i] - (vals[q.i] - vals[p.i]) - t > 0.5) sobra++;
+    }
+    const mapa = (v, folga) => {
+      let i = 0; while (i < vals.length - 1 && vals[i + 1] <= v + 1) i++;
+      if (Math.abs(v - vals[i]) <= 1 || v < vals[0] || i === vals.length - 1) return novo[i] + v - vals[i];
+      if (folga) return Math.min(novo[i] + folga + v - vals[i], novo[i + 1]);
+      return novo[i] + (v - vals[i]) * (novo[i + 1] - novo[i]) / (vals[i + 1] - vals[i]);
+    };
+    return { mapa, sobra };
+  }
+  function interno(S, comodos, t) {
+    const X = eixo(S, t, 'x', 'y'), Y = eixo(S, t, 'y', 'x');
+    return {
+      S: { ...S, walls: S.walls.map(w => ({ ...w, x1: X.mapa(w.x1), y1: Y.mapa(w.y1), x2: X.mapa(w.x2), y2: Y.mapa(w.y2) })), ops: S.ops.map(o => ({ ...o, x: X.mapa(o.x, t / 2), y: Y.mapa(o.y, t / 2) })) },
+      comodos: comodos.map(r => ({ ...r, x: X.mapa(r.x), y: Y.mapa(r.y) })),
+      sobra: X.sobra + Y.sobra,
+      tortas: S.walls.filter(w => Math.abs(w.x1 - w.x2) > 1 && Math.abs(w.y1 - w.y2) > 1).length
+    };
+  }
+
   /* ---------- monta a lista de linhas, arcos e textos ---------- */
-  function montar(S, comodos, t) {
+  function montar(S, comodos, t, dentroDasParedes) {
     const E = [], linha = (cam, a, b) => E.push({ k: 'L', cam, a, b });
-    const texto = (cam, p, s, h, ang) => { let g = ang || 0; g = ((g % 360) + 360) % 360; if (g > 90.5 && g <= 270.5) g -= 180; E.push({ k: 'T', cam, p, s, h, g }); };
+    const texto = (cam, p, s, h, ang) => { let g = ang || 0; g = ((g % 360) + 360) % 360; if (g > 90.5 && g <= 270.5) g -= 180; if (g > 269) g -= 360; if (g === -90) g = 90; E.push({ k: 'T', cam, p, s, h, g }); };
     const rets = S.walls.map(w => retParede(w, t, S.walls)).filter(Boolean);
     const vaos = S.ops.map(o => retVao(o, t));
     const faces = [];
     rets.forEach((R, i) => { for (let e = 0; e < 4; e++) faces.push(...sobras(R[e], R[(e + 1) % 4], rets.filter((_, j) => j !== i).concat(vaos))); });
     juntar(faces).forEach(([a, b]) => linha('PAREDES', a, b));
-    let np = 0, nj = 0;
+    const pt = v => vazio(v) ? '?' : (v / 100).toFixed(2);
     S.ops.forEach(o => {
-      const P = local(o), w = +o.w || 80, m = w / 2, porta = o.k === 'd', cam = porta ? 'PORTAS' : 'JANELAS';
+      const P = local(o), w = +o.w || 80, m = w / 2, porta = o.k === 'd';
       const noMuro = rets.some(R => dentro(P(0, -0.1), P(0, 0.1), R));
       if (noMuro) { linha('PAREDES', P(-m, -t / 2), P(-m, t / 2)); linha('PAREDES', P(m, -t / 2), P(m, t / 2)); }
-      const med = (vazio(o.w) ? '?' : br(o.w)) + 'x' + (vazio(o.h) ? '?' : br(o.h));
+      const med = pt(o.w) + 'X' + pt(o.h), g = -(o.a || 0);
+      const etiqueta = (y, abaixo) => { // medida sublinhada e, nas janelas, o peitoril embaixo
+        const c = P(0, y), a = rad(g); let h = ((g % 360) + 360) % 360; const v = (h > 90.5 && h <= 270.5) ? -1 : 1;
+        const up = [-Math.sin(a) * v, Math.cos(a) * v], em = d => [c[0] + up[0] * d, c[1] + up[1] * d];
+        texto('ETIQUETAS', em(abaixo ? 6 : 0), '%%u' + med, 8.3, g);
+        if (abaixo) texto('ETIQUETAS', em(-6), abaixo, 8.3, g);
+      };
       if (porta) {
-        const hg = o.hg || 1, sv = o.sw || 1, hx = -hg * m, y0 = noMuro ? -sv * t / 2 : 0, ponta = [hx, y0 - sv * w];
-        linha(cam, P(hx, y0), P(...ponta));
-        const pts = []; for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI / 2; pts.push(P(hx + hg * w * Math.sin(a), y0 - sv * w * Math.cos(a))); }
-        for (let i = 0; i < 24; i++) linha(cam, pts[i], pts[i + 1]);
-        texto(cam, P(0, sv * (t / 2 + 16)), 'P' + (++np) + ' ' + med, 11, -(o.a || 0));
+        const hg = o.hg || 1, sv = o.sw || 1, hx = -hg * m, y0 = noMuro ? -sv * t / 2 : 0;
+        const c = P(hx, y0), ponta = P(hx, y0 - sv * w), outra = P(hx + hg * w, y0);
+        linha('PORTAS', c, ponta);
+        const ang = p => (Math.atan2(p[1] - c[1], p[0] - c[0]) * 180 / Math.PI + 360) % 360;
+        let a0 = ang(ponta), a1 = ang(outra); if ((a1 - a0 + 360) % 360 > 180) [a0, a1] = [a1, a0];
+        E.push({ k: 'A', cam: 'PORTAS', c, r: w, a0, a1 });
+        etiqueta(sv * (t / 2 + 18));
       } else {
-        const d = noMuro ? t / 2 : 6;
-        [-d, -d / 4, d / 4, d].forEach(y => linha(cam, P(-m, y), P(m, y)));
-        linha(cam, P(-m, -d), P(-m, d)); linha(cam, P(m, -d), P(m, d));
-        const s = 'J' + (++nj) + ' ' + med + ' peit. ' + (vazio(o.s) ? '?' : br(o.s));
-        texto(cam, P(0, -(t / 2 + 16)), s, 11, -(o.a || 0));
+        const d = noMuro ? t / 2 : 7.5;
+        for (const [y, cor] of [[-d, 1], [-d * .4, 2], [d * .4, 2], [d, 1]]) E.push({ k: 'L', cam: 'JANELAS', a: P(-m, y), b: P(m, y), cor });
+        etiqueta(-(t / 2 + 22), pt(o.s));
       }
     });
-    // cotas por parede, para o lado de fora do desenho
-    const xs = S.walls.flatMap(w => [w.x1, w.x2]), ys = S.walls.flatMap(w => [-w.y1, -w.y2]);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    S.walls.forEach(w => {
-      const a = [w.x1, -w.y1], b = [w.x2, -w.y2], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) return;
-      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let nx = -uy, ny = ux;
-      if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
-      const d = t / 2 + 40, A = [a[0] + nx * d, a[1] + ny * d], B = [b[0] + nx * d, b[1] + ny * d];
-      linha('COTAS', A, B);
-      for (const [p, q] of [[a, A], [b, B]]) {
-        linha('COTAS', [p[0] + nx * (t / 2 + 4), p[1] + ny * (t / 2 + 4)], [q[0] + nx * 6, q[1] + ny * 6]);
-        linha('COTAS', [q[0] - (ux + nx) * 4, q[1] - (uy + ny) * 4], [q[0] + (ux + nx) * 4, q[1] + (uy + ny) * 4]);
+
+    /* ----- células entre as faces das paredes: áreas e cotas exatas em plantas retas ----- */
+    const unicos = v => v.sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 0.05);
+    const gx = unicos(rets.flatMap(R => R.map(p => p[0]))), gy = unicos(rets.flatMap(R => R.map(p => p[1])));
+    const naParede = (x, y) => rets.some(R => dentro([x - 0.06, y], [x + 0.06, y], R));
+    const torta = S.walls.some(w => Math.abs(w.x1 - w.x2) > 1 && Math.abs(w.y1 - w.y2) > 1);
+    function area(px, py) {
+      const i0 = gx.findIndex((x, i) => x <= px && gx[i + 1] > px), j0 = gy.findIndex((y, j) => y <= py && gy[j + 1] > py);
+      if (i0 < 0 || j0 < 0 || torta) return null;
+      const fila = [[i0, j0]], visto = new Set(); let soma = 0;
+      while (fila.length) {
+        const [i, j] = fila.pop(); if (i < 0 || j < 0 || i >= gx.length - 1 || j >= gy.length - 1) return null;
+        const k = i + ',' + j; if (visto.has(k)) continue; visto.add(k);
+        if (naParede((gx[i] + gx[i + 1]) / 2, (gy[j] + gy[j + 1]) / 2)) continue;
+        soma += (gx[i + 1] - gx[i]) * (gy[j + 1] - gy[j]);
+        fila.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
       }
-      texto('COTAS', [(A[0] + B[0]) / 2 + nx * 10, (A[1] + B[1]) / 2 + ny * 10], br(L), 12, Math.atan2(uy, ux) * 180 / Math.PI);
-    });
+      return soma / 10000;
+    }
+    // trechos ao longo de uma linha de varredura: e = 0 horizontal (em y = v), e = 1 vertical (em x = v)
+    function cortes(e, v) {
+      const c = [];
+      for (const R of rets) {
+        const xs = [];
+        for (let i = 0; i < 4; i++) { const p = R[i], q = R[(i + 1) % 4]; if ((p[1 - e] - v) * (q[1 - e] - v) < 0) xs.push(p[e] + (q[e] - p[e]) * (v - p[1 - e]) / (q[1 - e] - p[1 - e])); }
+        if (xs.length === 2) c.push(...xs);
+      }
+      return unicos(c);
+    }
+    // cota: p1 e p2 são os pontos medidos, d é um ponto da linha de cota
+    const cota = (p1, p2, d, ang) => { if (Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1) E.push({ k: 'D', cam: 'COTAS', p1, p2, d, ang }); };
+
     comodos.forEach((r, i) => {
-      const pd = r.m && !vazio(r.m.pe) ? r.m.pe : S.pe;
-      texto('TEXTOS', [r.x, -r.y + 10], (r.m && r.m.n) || 'Cômodo ' + (i + 1), 16);
-      texto('TEXTOS', [r.x, -r.y - 14], 'PD ' + (vazio(pd) ? '?' : br(pd)), 11);
+      const px = r.x, py = -r.y, pd = r.m && !vazio(r.m.pe) ? r.m.pe : S.pe, m2 = area(px, py);
+      texto('TEXTOS', [px, py + 14], ((r.m && r.m.n) || 'CÔMODO ' + (i + 1)).toUpperCase(), 15);
+      if (m2 != null) texto('TEXTOS', [px, py - 8], m2.toFixed(2) + 'm²', 15);
+      texto('PD', [px, py - 28], 'PD ' + (vazio(pd) ? '?' : (pd / 100).toFixed(2)), 10);
+      for (const e of [0, 1]) { // largura e altura internas
+        const base = e ? px : py, c = cortes(e, base);
+        const q = e ? py : px, a = c.filter(v => v < q).pop(), b = c.find(v => v > q); if (a == null || b == null) continue;
+        let pos = base + (e ? 1 : -1) * 60; // afastada dos textos
+        const outro = cortes(1 - e, q), lim0 = outro.filter(v => v < base).pop(), lim1 = outro.find(v => v > base);
+        if (lim0 != null && lim1 != null) pos = e ? lim1 - 30 : lim0 + 65;
+        const P = v => e ? [pos, v] : [v, pos];
+        cota(P(a), P(b), P(a), e ? 90 : 0);
+      }
+    });
+
+    // cadeias externas (com as espessuras) e cota total nos quatro lados
+    const ax = rets.flatMap(R => R.map(p => p[0])), ay = rets.flatMap(R => R.map(p => p[1]));
+    const lim = [[Math.min(...ax), Math.max(...ax)], [Math.min(...ay), Math.max(...ay)]];
+    for (const e of [0, 1]) for (const lado of [0, 1]) {
+      const sinal = lado ? 1 : -1, borda = lim[1 - e][lado];
+      const c = cortes(e, borda - sinal * (t + 3));
+      const pos = [...new Set([lim[e][0], ...c, lim[e][1]])].sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 0.5);
+      const P = (v, o) => e ? [o, v] : [v, o];
+      for (let i = 0; i + 1 < pos.length; i++) cota(P(pos[i], borda), P(pos[i + 1], borda), P(pos[i], borda + sinal * 70), e ? 90 : 0);
+      if (pos.length > 2) cota(P(lim[e][0], borda), P(lim[e][1], borda), P(lim[e][0], borda + sinal * 105), e ? 90 : 0);
+    }
+    S.walls.forEach(w => { // paredes inclinadas recebem cota alinhada
+      if (Math.abs(w.x1 - w.x2) <= 1 || Math.abs(w.y1 - w.y2) <= 1) return;
+      const a = [w.x1, -w.y1], b = [w.x2, -w.y2], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+      cota(a, b, [a[0] + n[0] * 40, a[1] + n[1] * 40], Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI);
     });
     return E;
   }
 
-  /* ---------- DXF R12 ---------- */
-  const CORES = { PAREDES: 7, PORTAS: 3, JANELAS: 5, COTAS: 1, TEXTOS: 2 };
+  // geometria de uma cota: pés das linhas de chamada, texto e risquinhos
+  function partes(c) {
+    const a = rad(c.ang), u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]];
+    const pe = p => { const k = (c.d[0] - p[0]) * n[0] + (c.d[1] - p[1]) * n[1]; return [p[0] + n[0] * k, p[1] + n[1] * k]; };
+    const q1 = pe(c.p1), q2 = pe(c.p2), med = Math.abs((c.p2[0] - c.p1[0]) * u[0] + (c.p2[1] - c.p1[1]) * u[1]);
+    const linhas = [[q1, q2]];
+    for (const [p, q] of [[c.p1, q1], [c.p2, q2]]) {
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]), d = L > 0.1 ? [(q[0] - p[0]) / L, (q[1] - p[1]) / L] : n;
+      if (L > 8) linhas.push([[p[0] + d[0] * 5, p[1] + d[1] * 5], [q[0] + d[0] * 6, q[1] + d[1] * 6]]);
+      linhas.push([[q[0] - (u[0] + n[0]) * 3.5, q[1] - (u[1] + n[1]) * 3.5], [q[0] + (u[0] + n[0]) * 3.5, q[1] + (u[1] + n[1]) * 3.5]]);
+    }
+    const txt = (med / 100).toFixed(2).replace(/^0/, '').replace('.', ',');
+    return { q1, q2, med, linhas, txt, pt: [(q1[0] + q2[0]) / 2 + n[0] * 9, (q1[1] + q2[1]) / 2 + n[1] * 9] };
+  }
+
+  /* ---------- DXF R12 no padrão do escritório: camadas -5 e TEXTO, cotas de verdade ---------- */
+  const CAMADA = { PAREDES: '-5', PORTAS: '-5', JANELAS: '-5', COTAS: '-5', TEXTOS: 'TEXTO', ETIQUETAS: 'TEXTO', PD: 'PD' };
+  const ESTILO = { TEXTOS: '50_2mm', PD: '50_2mm', ETIQUETAS: 'STYLE1' };
   function dxf(E, unid) {
-    const k = unid === 'm' ? 0.01 : 1, o = [], g = (c, v) => o.push(c, v), n = v => (v * k).toFixed(unid === 'm' ? 4 : 2);
+    const k = unid === 'm' ? 0.01 : 1, o = [], g = (c, v) => o.push(c, v), n = v => (v * k).toFixed(4);
     const uni = s => String(s).replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
-    g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(9, '$INSUNITS'); g(70, unid === 'm' ? 6 : 5); g(0, 'ENDSEC');
+    const pto = (c, p) => { g(10 + c, n(p[0])); g(20 + c, n(p[1])); g(30 + c, 0); };
+    const linha = (cam, a, b, cor) => { g(0, 'LINE'); g(8, cam); if (cor) g(62, cor); pto(0, a); pto(1, b); };
+    const texto = (cam, p, s, h, ang, est, cor) => { g(0, 'TEXT'); g(8, cam); if (cor) g(62, cor); pto(0, p); g(40, n(h)); g(1, uni(s)); g(50, ang.toFixed(2)); g(7, est); g(72, 1); pto(1, p); g(73, 2); };
+    const cotas = E.filter(e => e.k === 'D').map((c, i) => ({ ...c, ...partes(c), nome: '*D' + (i + 1) }));
+    g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); const todos = E.flatMap(e => e.k === 'D' ? partes(e).linhas.flat() : e.k === 'L' ? [e.a, e.b] : e.k === 'T' ? [e.p] : [[e.c[0] - e.r, e.c[1] - e.r], [e.c[0] + e.r, e.c[1] + e.r]]);
+    for (const [v, f] of [['$EXTMIN', Math.min], ['$EXTMAX', Math.max]]) { g(9, v); pto(0, [f(...todos.map(p => p[0])), f(...todos.map(p => p[1]))]); }
+    g(9, '$INSUNITS'); g(70, unid === 'm' ? 6 : 5); g(0, 'ENDSEC');
     g(0, 'SECTION'); g(2, 'TABLES');
     g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 1); g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid'); g(72, 65); g(73, 0); g(40, 0); g(0, 'ENDTAB');
-    g(0, 'TABLE'); g(2, 'LAYER'); g(70, 5);
-    for (const [nome, cor] of Object.entries(CORES)) { g(0, 'LAYER'); g(2, nome); g(70, 0); g(62, cor); g(6, 'CONTINUOUS'); }
-    g(0, 'ENDTAB'); g(0, 'ENDSEC'); g(0, 'SECTION'); g(2, 'ENTITIES');
-    for (const e of E) {
-      if (e.k === 'L') { g(0, 'LINE'); g(8, e.cam); g(10, n(e.a[0])); g(20, n(e.a[1])); g(11, n(e.b[0])); g(21, n(e.b[1])); }
-      else { g(0, 'TEXT'); g(8, e.cam); g(10, n(e.p[0])); g(20, n(e.p[1])); g(40, n(e.h)); g(1, uni(e.s)); g(50, e.g.toFixed(2)); g(72, 1); g(73, 2); g(11, n(e.p[0])); g(21, n(e.p[1])); }
+    g(0, 'TABLE'); g(2, 'LAYER'); g(70, 3);
+    for (const [nome, cor] of [['-5', 7], ['TEXTO', 7], ['PD', 8]]) { g(0, 'LAYER'); g(2, nome); g(70, 0); g(62, cor); g(6, 'CONTINUOUS'); }
+    g(0, 'ENDTAB');
+    g(0, 'TABLE'); g(2, 'STYLE'); g(70, 3);
+    for (const [nome, fonte] of [['50_2mm', 'times.ttf'], ['STYLE1', 'txt.shx'], ['ROMANS', 'romans.shx']]) { g(0, 'STYLE'); g(2, nome); g(70, 0); g(40, 0); g(41, 1); g(50, 0); g(71, 0); g(42, n(10)); g(3, fonte); g(4, ''); }
+    g(0, 'ENDTAB');
+    g(0, 'TABLE'); g(2, 'DIMSTYLE'); g(70, 1); g(0, 'DIMSTYLE'); g(2, 'COTAS_75'); g(70, 0); g(3, ''); g(4, ''); g(5, ''); g(6, ''); g(7, '');
+    for (const [c, v] of [[40, 1], [41, n(5)], [42, n(5)], [43, n(38)], [44, n(6)], [140, n(10.5)], [147, n(3)], [73, 0], [74, 0], [77, 1], [78, 4], [176, 10], [177, 10], [178, 1], [271, 2]]) g(c, v);
+    g(0, 'ENDTAB'); g(0, 'ENDSEC');
+    g(0, 'SECTION'); g(2, 'BLOCKS');
+    for (const c of cotas) {
+      g(0, 'BLOCK'); g(8, '0'); g(2, c.nome); g(70, 1); pto(0, [0, 0]); g(3, c.nome);
+      for (const [a, b] of c.linhas) linha('-5', a, b, 10);
+      texto('-5', c.pt, c.txt, 10.5, c.ang, 'ROMANS', 1);
+      g(0, 'ENDBLK'); g(8, '0');
     }
+    g(0, 'ENDSEC'); g(0, 'SECTION'); g(2, 'ENTITIES');
+    for (const e of E) {
+      if (e.k === 'L') linha(CAMADA[e.cam], e.a, e.b, e.cor);
+      else if (e.k === 'A') { g(0, 'ARC'); g(8, CAMADA[e.cam]); pto(0, e.c); g(40, n(e.r)); g(50, e.a0.toFixed(2)); g(51, e.a1.toFixed(2)); }
+      else if (e.k === 'T') texto(CAMADA[e.cam], e.p, e.s, e.h, e.g, ESTILO[e.cam]);
+    }
+    for (const c of cotas) { g(0, 'DIMENSION'); g(8, '-5'); g(2, c.nome); pto(0, c.q2); pto(1, c.pt); g(70, 0); g(1, ''); g(3, 'COTAS_75'); pto(3, c.p1); pto(4, c.p2); g(50, c.ang.toFixed(2)); }
     g(0, 'ENDSEC'); g(0, 'EOF');
     return o.join('\r\n') + '\r\n';
   }
@@ -139,6 +265,11 @@
   /* ---------- PDF vetorial em escala ---------- */
   function pdf(E, folha, nome, rodape) {
     const mm = 72 / 25.4, xs = [], ys = [];
+    E = E.flatMap(e => {
+      if (e.k === 'A') { const p = i => { const a = rad(e.a0 + ((e.a1 - e.a0 + 360) % 360) * i / 20); return [e.c[0] + e.r * Math.cos(a), e.c[1] + e.r * Math.sin(a)]; }; return Array.from({ length: 20 }, (_, i) => ({ k: 'L', cam: e.cam, a: p(i), b: p(i + 1) })); }
+      if (e.k === 'D') { const c = partes(e); return [...c.linhas.map(([a, b]) => ({ k: 'L', cam: 'COTAS', a, b })), { k: 'T', cam: 'COTAS', p: c.pt, s: c.txt, h: 11, g: e.ang }]; }
+      return [e];
+    });
     E.forEach(e => (e.k === 'L' ? [e.a, e.b] : [e.p]).forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
     const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 25, y1 = Math.max(...ys) + 25;
     let [W, H] = folha === 'A3' ? [297, 420] : [210, 297];
@@ -155,9 +286,9 @@
     for (const e of E) {
       if (e.k === 'L') c += `${e.cam === 'PAREDES' ? 1.1 : e.cam === 'COTAS' ? 0.35 : 0.6} w ${X(e.a[0])} ${Y(e.a[1])} m ${X(e.b[0])} ${Y(e.b[1])} l S\n`;
       else {
-        const h = Math.max(5, e.h * k), a = rad(e.g), co = Math.cos(a), si = Math.sin(a), w = larg(e.s, h);
+        const h = Math.max(5, e.h * k), a = rad(e.g), co = Math.cos(a), si = Math.sin(a), w = larg(e.s.replace('%%u', ''), h);
         const px = +X(e.p[0]) - co * w / 2 + si * h * .35, py = +Y(e.p[1]) - si * w / 2 - co * h * .35;
-        c += `BT /F1 ${h.toFixed(2)} Tf ${co.toFixed(4)} ${si.toFixed(4)} ${(-si).toFixed(4)} ${co.toFixed(4)} ${px.toFixed(2)} ${py.toFixed(2)} Tm (${latin(e.s)}) Tj ET\n`;
+        c += `BT /F1 ${h.toFixed(2)} Tf ${co.toFixed(4)} ${si.toFixed(4)} ${(-si).toFixed(4)} ${co.toFixed(4)} ${px.toFixed(2)} ${py.toFixed(2)} Tm (${latin(e.s.replace('%%u', ''))}) Tj ET\n`;
       }
     }
     c += `0.8 w ${10 * mm} ${8 * mm} ${(W - 20) * mm} ${13 * mm} re S\n`;
@@ -174,7 +305,7 @@
     return Uint8Array.from(out, ch => ch.charCodeAt(0) & 255);
   }
 
-  if (typeof module !== 'undefined') { module.exports = { montar, dxf, pdf }; return; }
+  if (typeof module !== 'undefined') { module.exports = { interno, montar, dxf, pdf }; return; }
 
   /* ---------- botão e janela ---------- */
   const botao = document.createElement('button'); botao.id = 'ex'; botao.textContent = 'Exportar';
@@ -182,6 +313,7 @@
   const jan = document.createElement('div'); jan.className = 'nd';
   const sel = (id, rot, ops) => `<label class="f"><span>${rot}</span><select id="${id}">${ops.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`;
   jan.innerHTML = '<div class="nb"><h2>Exportar planta</h2><label class="f"><span>Espessura das paredes (cm)</span><input id="exe" type="number" inputmode="numeric" value="15" min="5" max="50"></label>' +
+    sel('exm', 'Como você mediu', [['i', 'Por dentro dos cômodos'], ['e', 'Pelo eixo das paredes']]) +
     sel('exu', 'Unidade do DXF', [['m', 'Metros'], ['cm', 'Centímetros']]) + sel('exf', 'Folha do PDF', [['A4', 'A4'], ['A3', 'A3']]) +
     '<div class="row"><button id="exc">Fechar</button><button id="exd" class="pri">Baixar DXF</button><button id="exp" class="pri">Baixar PDF</button></div></div>';
   document.body.appendChild(jan);
@@ -193,7 +325,8 @@
   }
   function gerar(tipo) {
     if (!S.walls.length) { toast('Desenhe as paredes antes de exportar.'); return; }
-    const t = clamp(+document.querySelector('#exe').value || 15, 5, 50), E = montar(S, rl(), t);
+    const t = clamp(+document.querySelector('#exe').value || 15, 5, 50), int = document.querySelector('#exm').value === 'i', G = int ? interno(S, rl(), t) : { S, comodos: rl() }, E = montar(G.S, G.comodos, t, int);
+    if (G.sobra || G.tortas) toast('Confira no desenho: ' + (G.sobra ? G.sobra + ' vão(s) não fecharam com as medidas. ' : '') + (G.tortas ? G.tortas + ' parede(s) inclinada(s) são aproximadas.' : ''));
     const p = idx().find(q => q.id === PID), nome = (p && p.name) || 'Projeto', arq = nome.replace(/[\\/:*?"<>|]/g, '-');
     if (tipo === 'dxf') entregar(dxf(E, document.querySelector('#exu').value), arq + '.dxf', 'application/dxf');
     else entregar(pdf(E, document.querySelector('#exf').value, nome, new Date().toLocaleDateString('pt-BR')), arq + '.pdf', 'application/pdf');
